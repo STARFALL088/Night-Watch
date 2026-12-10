@@ -85,6 +85,8 @@ it recognises the desk's published wording conventions (Rule Language §1.7) and
 links phrases to the keyword table. **No external LLM is used at runtime** - no
 API key, no network dependency, deterministic and fast (< 10 ms per event).
 MODELS: none (no ML model is loaded; the language handling is deterministic).
+AI assistance: built with an AI coding agent (OpenCode / SubQ Savant).
+No AI model is used at runtime.
 
 ## Assumptions and known limitations
 
