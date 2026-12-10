@@ -1,0 +1,152 @@
+{
+ "night": "CUSTOM-1",
+ "path": "main",
+ "waves": [],
+ "about": "Hand-checkable case: HOLD reserves money, funds check comes before rules, an analyst FRAUD verdict releases the hold, and the second HOLD in the same hour exceeds the analyst capacity and becomes APPROVE with HOLD_CAPACITY_EXCEEDED.",
+ "walkthrough": [
+  "seq 1: SESSION_START. A-1 opens with 5000. Rule R-H1 holds new-payee transfers of 1000 or more. Capacity is 1 hold per hour.",
+  "seq 2: TRANSFER 3000 -> R-H1 matches -> HOLD. Reserved: balance_after 5000-3000 = 2000. Capacity for hour 23:00 is now used (1/1).",
+  "seq 3: TRANSFER 2500 -> available 2000 < 2500 -> DECLINE INSUFFICIENT_FUNDS before the rules run (no facts, no matched rules, balance unchanged).",
+  "seq 4: ANALYST_VERDICT FRAUD on seq 2 -> the 3000 reservation is released -> A-1 is back to 5000. The response is still the plain ACK.",
+  "seq 5: TRANSFER 2500 -> funds ok, R-H1 matches again -> HOLD, but this hour's capacity is used up -> APPROVE with HOLD_CAPACITY_EXCEEDED; matched_rules stays [R-H1]; balance 5000-2500 = 2500.",
+  "seq 6: SESSION_END -> ACK."
+ ],
+ "deliveries": [
+  {
+   "wave": "seq",
+   "event": {
+    "session_id": "S-CASE-1",
+    "seq": 1,
+    "type": "SESSION_START",
+    "ts": "2026-12-10T23:00:00+06:00",
+    "received_at": "2026-12-10T23:00:00+06:00",
+    "config": {
+     "night_start": "2026-12-10T23:00:00+06:00",
+     "night_end": "2026-12-11T04:00:00+06:00",
+     "hold_capacity_per_hour": 1,
+     "gap_timeout_ms": 1500,
+     "accounts": [
+      {"account_id": "A-1", "customer_id": "C-1", "balance": 5000}
+     ],
+     "rules": {
+      "version": "C-1",
+      "default": {"decision": "APPROVE", "reason": "NONE"},
+      "rules": [
+       {
+        "id": "R-H1",
+        "priority": 10,
+        "enabled": true,
+        "text": "If it's a transfer to a payee this customer has never paid before, hold it for the analysts as an account takeover, and keep checking the rest."
+       }
+      ]
+     }
+    }
+   },
+   "status": 200,
+   "body": {"decision": "ACK", "reason_codes": ["NONE"], "matched_rules": [], "actions": []}
+  },
+  {
+   "wave": "seq",
+   "event": {
+    "session_id": "S-CASE-1",
+    "seq": 2,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T23:01:00+06:00",
+    "received_at": "2026-12-10T23:01:02+06:00",
+    "customer": {"id": "C-1", "segment": "SALARIED", "age_band": "26-35", "account_age_days": 100, "last_active_days": 1, "avg_monthly_out": 3000, "home_geo": "Rajshahi"},
+    "account_id": "A-1",
+    "amount": 3000,
+    "rail": "NPSB",
+    "device_id": "D-1",
+    "geo": "Rajshahi",
+    "counterparty": {"account_id": "X-1", "bank": "Other Bank", "name": "Payee", "first_seen": null}
+   },
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": ["ACCOUNT_TAKEOVER"],
+    "matched_rules": ["R-H1"],
+    "actions": [],
+    "balance_after": 2000,
+    "facts": {"counterparty.is_new": true}
+   }
+  },
+  {
+   "wave": "seq",
+   "event": {
+    "session_id": "S-CASE-1",
+    "seq": 3,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T23:02:00+06:00",
+    "received_at": "2026-12-10T23:02:01+06:00",
+    "customer": {"id": "C-1", "segment": "SALARIED", "age_band": "26-35", "account_age_days": 100, "last_active_days": 1, "avg_monthly_out": 3000, "home_geo": "Rajshahi"},
+    "account_id": "A-1",
+    "amount": 2500,
+    "rail": "NPSB",
+    "device_id": "D-1",
+    "geo": "Rajshahi",
+    "counterparty": {"account_id": "X-1", "bank": "Other Bank", "name": "Payee", "first_seen": null}
+   },
+   "status": 200,
+   "body": {
+    "decision": "DECLINE",
+    "reason_codes": ["INSUFFICIENT_FUNDS"],
+    "matched_rules": [],
+    "actions": [],
+    "balance_after": 2000
+   }
+  },
+  {
+   "wave": "seq",
+   "event": {
+    "session_id": "S-CASE-1",
+    "seq": 4,
+    "type": "ANALYST_VERDICT",
+    "ts": "2026-12-10T23:03:00+06:00",
+    "received_at": "2026-12-10T23:03:00+06:00",
+    "ref_seq": 2,
+    "verdict": "FRAUD"
+   },
+   "status": 200,
+   "body": {"decision": "ACK", "reason_codes": ["NONE"], "matched_rules": [], "actions": []}
+  },
+  {
+   "wave": "seq",
+   "event": {
+    "session_id": "S-CASE-1",
+    "seq": 5,
+    "type": "TRANSFER",
+    "ts": "2026-12-10T23:04:00+06:00",
+    "received_at": "2026-12-10T23:04:03+06:00",
+    "customer": {"id": "C-1", "segment": "SALARIED", "age_band": "26-35", "account_age_days": 100, "last_active_days": 1, "avg_monthly_out": 3000, "home_geo": "Rajshahi"},
+    "account_id": "A-1",
+    "amount": 2500,
+    "rail": "NPSB",
+    "device_id": "D-1",
+    "geo": "Rajshahi",
+    "counterparty": {"account_id": "X-1", "bank": "Other Bank", "name": "Payee", "first_seen": null}
+   },
+   "status": 200,
+   "body": {
+    "decision": "APPROVE",
+    "reason_codes": ["HOLD_CAPACITY_EXCEEDED"],
+    "matched_rules": ["R-H1"],
+    "actions": [],
+    "balance_after": 2500,
+    "facts": {"counterparty.is_new": true}
+   }
+  },
+  {
+   "wave": "seq",
+   "event": {
+    "session_id": "S-CASE-1",
+    "seq": 6,
+    "type": "SESSION_END",
+    "ts": "2026-12-10T23:05:00+06:00",
+    "received_at": "2026-12-10T23:05:00+06:00"
+   },
+   "status": 200,
+   "body": {"decision": "ACK", "reason_codes": ["NONE"], "matched_rules": [], "actions": []}
+  }
+ ]
+}

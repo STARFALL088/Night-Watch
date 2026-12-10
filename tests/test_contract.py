@@ -12,6 +12,7 @@ from app.engine import NightEngine
 from app.main import app
 
 NIGHT_0 = Path("/home/prantor/Coding/Projects/RUET/problem_set/Night_Watch_Night_0.json")
+CASE_HOLD = Path(__file__).resolve().parent.parent / "cases" / "case_hold_capacity.json"
 SCORED = ("decision", "reason_codes", "matched_rules", "actions", "balance_after", "facts")
 
 
@@ -74,8 +75,9 @@ async def test_health(client):
 
 
 @pytest.mark.asyncio
-async def test_night_0_replay_matches_every_delivery(client):
-    night = json.load(open(NIGHT_0))
+@pytest.mark.parametrize("night_path", [NIGHT_0, CASE_HOLD], ids=["night0", "case_hold_capacity"])
+async def test_reference_night_replay_matches_every_delivery(client, night_path):
+    night = json.load(open(night_path))
     deliveries = night["deliveries"]
     orders = {w["kind"]: w.get("order") for w in night.get("waves", [])}
     i = 0

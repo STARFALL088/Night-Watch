@@ -77,7 +77,7 @@ async def main(path: str) -> int:
             i += 1
 
     total = len(deliveries)
-    print(f"\n{total - failures}/{total} deliveries match Night 0")
+    print(f"\n{total - failures}/{total} deliveries match {night.get('night', 'the reference')}")
     return 1 if failures else 0
 
 
