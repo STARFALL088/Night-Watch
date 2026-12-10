@@ -40,6 +40,23 @@ Night 0 (including its out-of-order wave) matches all 7 deliveries exactly, and
 funds check, analyst FRAUD release). CI runs both on every push
 (`.github/workflows/ci.yml`).
 
+## Key features
+
+1. **Transaction validation** - detects missing, invalid or malformed data with the exact 400/409 error contract.
+2. **Real-time fraud detection** - every event is evaluated against the live ruleset.
+3. **Event ordering** - sequence-number buffering with a gap timeout; duplicates and stale events detected (409).
+4. **Transaction history analysis** - features (counts, sums, minutes since, distinct values...) over the session history.
+5. **Natural-language rule engine** - the desk's English rules become exact conditions, without an external AI API.
+6. **Automated risk decisions** - APPROVE, HOLD or DECLINE per rule outcome and the pipeline.
+7. **Account freeze protection** - a frozen account's later money-out events are declined (`ACCOUNT_FROZEN`); money coming in is still credited.
+8. **Hold management** - a HOLD reserves funds until an analyst decides.
+9. **Analyst verdicts** - FRAUD releases the reservation, LEGIT captures it (crediting the receiver for INTERNAL transfers).
+10. **Ledger management** - per-account balances kept exact across approvals, holds, credits and verdicts.
+11. **Duplicate handling** - a repeated seq returns the stored first answer, even after a rules update.
+12. **Session isolation** - every night's history, accounts and holds are separate.
+13. **Optional persistence** - SQLite snapshots (`NW_DB_PATH`) survive restarts.
+14. **Automated testing and replay** - Night 0 replay, hand-checkable case, contract/compiler/engine tests and seeded fuzzers.
+
 ## How it works
 
 ```
