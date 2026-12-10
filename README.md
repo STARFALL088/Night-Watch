@@ -24,7 +24,9 @@ docker build -t night-watch .
 docker run -p 8000:8000 night-watch
 ```
 
-No environment variables and no external services are required.
+Optional environment variable: `NW_DB_PATH` (for example `/data/nightwatch.db`)
+enables SQLite snapshot persistence so a restart does not lose a night. Leave it
+unset on serverless hosts; no external services are required either way.
 
 ## Test
 
@@ -33,7 +35,10 @@ python replay.py        # replays the official Night 0 file, delivery by deliver
 python -m pytest -q     # Night 0 replay + API contract tests
 ```
 
-Night 0 (including its out-of-order wave) matches all 7 deliveries exactly.
+Night 0 (including its out-of-order wave) matches all 7 deliveries exactly, and
+`cases/case_hold_capacity.json` is a second hand-checkable night (hold capacity,
+funds check, analyst FRAUD release). CI runs both on every push
+(`.github/workflows/ci.yml`).
 
 ## How it works
 
@@ -51,6 +56,7 @@ POST /decide
 - `app/engine.py` - sessions, ordering, ledger, holds, freezes, analyst verdicts, pipeline.
 - `app/compiler.py` - English rule text -> exact condition tree (all/any/not/leaf).
 - `app/evaluator.py` - exact operator semantics (strict JSON types, `is_missing`, `contains_any`).
+- `app/store.py` - optional SQLite snapshot store (`NW_DB_PATH`).
 - `app/facts.py` - the keyword table as data: every feature's aggregation, source
   event types, shared key, window, filter and "current event counts" flag, plus the
   built-in facts.
@@ -68,5 +74,7 @@ MODELS: none (no ML model is loaded; the language handling is deterministic).
 - Rules are read with the conventions of Rule Language §1.7; unusual paraphrases
   outside those conventions fall back to a missing fact (never a crash).
 - Feature history is all valid, non-duplicate events already processed, per session.
-- State is in memory per session; a restart loses a night in progress.
+- State is in memory per session; set `NW_DB_PATH` (or keep one always-on
+  instance) so a restart or a second instance cannot lose a night.
+- `openapi.yaml` documents the two endpoints.
 - One ruleset per session; duplicates always replay the stored first answer.

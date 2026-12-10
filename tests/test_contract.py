@@ -11,7 +11,9 @@ import pytest
 from app.engine import NightEngine
 from app.main import app
 
-NIGHT_0 = Path("/home/prantor/Coding/Projects/RUET/problem_set/Night_Watch_Night_0.json")
+_NIGHT_0_LOCAL = Path(__file__).resolve().parent.parent / "cases" / "night_0.json"
+NIGHT_0 = _NIGHT_0_LOCAL if _NIGHT_0_LOCAL.exists() else Path(
+    "/home/prantor/Coding/Projects/RUET/problem_set/Night_Watch_Night_0.json")
 CASE_HOLD = Path(__file__).resolve().parent.parent / "cases" / "case_hold_capacity.json"
 SCORED = ("decision", "reason_codes", "matched_rules", "actions", "balance_after", "facts")
 

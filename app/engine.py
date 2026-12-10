@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from datetime import datetime
 
 from .compiler import CompiledRuleset, compile_ruleset
@@ -11,6 +12,7 @@ from .evaluator import evaluate
 from .facts import (DHAKA, MISSING, SPECS, compute_feature, get_path,
                     amount_pct_of_monthly_avg, txn_hour)
 from .models import ApiError, MONEY_IN, MONEY_OUT, validate_event
+from .store import make_store
 
 ACK = {"decision": "ACK", "reason_codes": ["NONE"], "matched_rules": [], "actions": []}
 
@@ -27,6 +29,7 @@ class Session:
         self.gap_timeout = config["gap_timeout_ms"] / 1000.0
         self.hold_capacity = config["hold_capacity_per_hour"]
         self.ruleset: CompiledRuleset | None = None
+        self.ruleset_raw: dict | None = None
 
         self.history: list[dict] = []
         self.processed: dict[int, dict] = {}
@@ -76,6 +79,10 @@ class Session:
                 future = self.futures.pop(seq, None)
                 if future is not None and not future.done():
                     future.set_result(response)
+                try:
+                    self._persist_self()
+                except Exception:  # noqa: BLE001 - persistence must never break a night
+                    logging.getLogger("nightwatch").exception("snapshot failed for %s", self.id)
                 self.next_seq += 1
                 continue
             later = [s for s in self.events if s > seq]
@@ -90,17 +97,24 @@ class Session:
                 # Give up on the missing seq(s); a late copy is STALE_SEQ.
                 self.next_seq = min(later)
 
+    def _persist_self(self) -> None:
+        engine = getattr(self, "_engine", None)
+        if engine is not None:
+            engine._persist(self)
+
     # -- processing ----------------------------------------------------------
     def _process(self, event: dict) -> tuple[int, dict]:
         etype = event["type"]
         if etype == "SESSION_START":
             if event.get("_compiled") is not None and event["seq"] == 1:
                 self.ruleset = event["_compiled"]
+                self.ruleset_raw = event["config"]["rules"]
             self.history.append(event)
             return 200, dict(ACK)
         if etype == "RULES_UPDATE":
             if event.get("_compiled") is not None:
                 self.ruleset = event["_compiled"]
+                self.ruleset_raw = event["rules"]
             self.history.append(event)
             return 200, dict(ACK)
         if etype == "ANALYST_VERDICT":
@@ -238,7 +252,7 @@ class Session:
             if name in cache:
                 return cache[name]
             if name.startswith("event."):
-                value = get_path(event, name)
+                value = get_path(event, name[len("event."):])
             elif name.startswith("f."):
                 value = compute_feature(name, event, self.history, ts) if name in SPECS else MISSING
             else:
@@ -298,11 +312,79 @@ class Session:
         return MISSING
 
 
+    # -- persistence -----------------------------------------------------------
+    def snapshot(self) -> dict:
+        return {
+            "config": self.config,
+            "accounts": self.accounts,
+            "ruleset_raw": self.ruleset_raw,
+            "history": [_encode_event(e) for e in self.history],
+            "responses": [[seq, status, body] for seq, (status, body) in self.responses.items()],
+            "payloads": {str(seq): canon for seq, canon in self.payloads.items()},
+            "next_seq": self.next_seq,
+            "holds": {str(seq): hold for seq, hold in self.holds.items()},
+            "hold_counts": self.hold_counts,
+            "frozen": sorted(self.frozen),
+            "confirmed_fraud": sorted(self.confirmed_fraud),
+        }
+
+    @classmethod
+    def restore(cls, session_id: str, data: dict) -> "Session":
+        session = cls(session_id, data["config"])
+        session.accounts = {k: int(v) for k, v in data["accounts"].items()}
+        if data.get("ruleset_raw"):
+            session.ruleset_raw = data["ruleset_raw"]
+            session.ruleset = compile_ruleset(session.ruleset_raw)
+        session.history = [_decode_event(e) for e in data["history"]]
+        session.responses = {int(seq): (status, body) for seq, status, body in data["responses"]}
+        session.payloads = {int(seq): canon for seq, canon in data["payloads"].items()}
+        session.next_seq = int(data["next_seq"])
+        session.holds = {int(seq): hold for seq, hold in data["holds"].items()}
+        session.hold_counts = dict(data["hold_counts"])
+        session.frozen = set(data["frozen"])
+        session.confirmed_fraud = set(data["confirmed_fraud"])
+        return session
+
+
+def _encode_event(event: dict) -> dict:
+    out = {k: v for k, v in event.items() if not k.startswith("_") or k in ("_ts", "_received_at")}
+    for key in ("_ts", "_received_at"):
+        if key in out and isinstance(out[key], datetime):
+            out[key] = out[key].isoformat()
+    return out
+
+
+def _decode_event(data: dict) -> dict:
+    event = dict(data)
+    for key in ("_ts", "_received_at"):
+        if isinstance(event.get(key), str):
+            event[key] = datetime.fromisoformat(event[key])
+    return event
+
+
+
+
 class NightEngine:
     """Owns every session; nights are fully isolated from each other."""
 
     def __init__(self) -> None:
         self.sessions: dict[str, Session] = {}
+        self.store = make_store()
+
+    def _persist(self, session: Session) -> None:
+        if self.store is not None:
+            self.store.save(session.id, session.snapshot())
+
+    def _session(self, session_id: str) -> Session | None:
+        session = self.sessions.get(session_id)
+        if session is None and self.store is not None:
+            data = self.store.load(session_id)
+            if data is not None:
+                session = Session.restore(session_id, data)
+                session._engine = self
+                self.sessions[session_id] = session
+                session.start_processor()
+        return session
 
     async def decide(self, raw) -> tuple[int, dict]:
         try:
@@ -310,11 +392,12 @@ class NightEngine:
         except ApiError as error:
             return error.status, {"error": error.code}
 
-        session = self.sessions.get(event["session_id"])
+        session = self._session(event["session_id"])
         if session is None:
             if event["type"] != "SESSION_START" or event["seq"] != 1:
                 return 400, {"error": "UNKNOWN_SESSION"}
             session = Session(event["session_id"], event["config"])
+            session._engine = self
             self.sessions[event["session_id"]] = session
             session.start_processor()
         else:

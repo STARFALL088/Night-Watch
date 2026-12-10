@@ -82,6 +82,6 @@ async def main(path: str) -> int:
 
 
 if __name__ == "__main__":
-    night_path = sys.argv[1] if len(sys.argv) > 1 else (
-        "/home/prantor/Coding/Projects/RUET/problem_set/Night_Watch_Night_0.json")
+    night_path = sys.argv[1] if len(sys.argv) > 1 else str(
+        Path(__file__).resolve().parent / "cases" / "night_0.json")
     raise SystemExit(asyncio.run(main(night_path)))

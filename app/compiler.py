@@ -138,7 +138,10 @@ def parse_condition(text: str):
     if len(parts) > 1:
         return {"all": [parse_condition(p) for p in parts]}
 
-    # Top-level "or" chain (only when there is no "either").
+    # Top-level "or" chain (only when there is no "either", no list and no
+    # "missing or null" idiom).
+    if re.search(r"\bis (?:one|none) of\b|missing or null", text, re.I):
+        return parse_leaf(text)
     masked = re.sub(r"\s+or\s+(more|less|fewer)\b", r" ~~OR\1~~", text, flags=re.I)
     parts = _split_top(masked, r",?\s+or\s+")
     if len(parts) > 1:
@@ -182,7 +185,7 @@ EVENT_FIELD_PHRASES = {
     "amount": "event.amount",
     "rail": "event.rail",
     "transfer rail": "event.rail",
-    "account": "event.account_id",
+    "account id": "event.account_id",
     "device": "event.device_id",
     "device id": "event.device_id",
     "card": "event.card_id",
@@ -267,7 +270,7 @@ def _values_after(text: str, op: str):
     parts = [p.strip(" :.,") for p in re.split(r",|\bor\b|\band\b", tail) if p.strip(" :.,")]
     values = []
     for part in parts:
-        part = re.sub(r"^(?:these|the following)\s*", "", part, flags=re.I).strip()
+        part = re.sub(r"^(?:these|the following)\s*:?\s*", "", part, flags=re.I).strip()
         if not part:
             continue
         for word, (_fact, value) in ENUM_WORDS.items():
@@ -287,15 +290,16 @@ def _values_after(text: str, op: str):
 
 def _value_after(text: str):
     """Extract the compared value: number, boolean, quoted string or bare word."""
+    text = re.sub(r"in the \d+ minutes? before (?:this (?:one|event))", " ", text, flags=re.I)
     quoted = re.findall(r'"([^"]*)"', text)
     if quoted:
         return quoted[-1]
     m = re.search(r"\b(true|false)\b", text, re.I)
     if m:
         return m.group(1).lower() == "true"
-    m = _NUM_RE.search(text)
-    if m:
-        return int(m.group(0))
+    numbers = _NUM_RE.findall(text)
+    if numbers:
+        return int(numbers[-1])  # the comparison value, not a window
     m = re.search(r"the (?:string|word) \"([^\"]*)\"", text, re.I)
     if m:
         return m.group(1)
@@ -331,6 +335,12 @@ def parse_leaf(text: str):
             if op in ("in", "not_in", "contains_any"):
                 return _leaf(fact, op, _values_after(t, op))
             return _leaf(fact, op, value)
+
+    # --- login outcome -------------------------------------------------------
+    if re.search(r"\blogin\b.*\b(?:succeeded|successful|worked)\b|\blogged in successfully\b", t, re.I):
+        return _leaf("event.success", "eq", True)
+    if re.search(r"\blogin\b.*\bfailed\b|\bfailed login\b", t, re.I):
+        return _leaf("event.success", "eq", False)
 
     # --- built-in facts ----------------------------------------------------
     m = re.search(r"SIM (?:was )?swapped (\d+) minutes? ago or less", t, re.I)
@@ -388,8 +398,12 @@ def parse_leaf(text: str):
         op = _operator(t)
         return _leaf(field_name, op, _values_after(t, op))
 
-    # Unknown keyword: reads a missing fact (§1.6 item 5).
-    return _leaf("?" + t[:80], _operator(t), _value_after(t))
+    # Unknown keyword: reads a missing fact (§1.6 item 5). Keep only the
+    # descriptive part of the phrase as its (ungraded) name.
+    name = re.split(
+        r"\s+(?:is|was|equals?|or more|or less|at least|no more than|more than|less than)\b",
+        t, maxsplit=1, flags=re.I)[0]
+    return _leaf("?" + name.strip()[:80], _operator(t), _value_after(t))
 
 
 def _match_event_field(t: str):
